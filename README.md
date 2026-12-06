@@ -306,6 +306,56 @@ Then, each time:
 5. Leave Viron Sense open and in front. ARKit stops when the app is in the
    background. The Even app continues in the background.
 
+## Meta Quest 3: the headset as sensor and display
+
+`plugin/quest.html` is a WebXR page for the Meta Quest 3 (and 3S). The
+headset reads its own depth sensor, and:
+
+- shows the hazard in front of the eyes, over the passthrough view: the same
+  text as on the glasses (`policy.ts`), on a panel that stays in view, white,
+  amber or red for the level;
+- gives a sound in the ear of that side, and a vibration of the controller in
+  that hand, with the same pulses and the same filter as the iPhone app;
+- sends the same `sense` frames to the relay (`src: "quest3-depth"`), so Even
+  G2 glasses can show them too. **Send to glasses** turns this off.
+
+The code:
+
+| File | Does |
+|------|------|
+| `plugin/src/sense/depth.ts` | The depth analyzer of `DepthAnalyzer.swift`, in TypeScript, for world points |
+| `plugin/src/sense/alerts.ts` | The alert rules of `HazardAlert.swift`, in TypeScript (no vehicle alert) |
+| `plugin/src/quest/xr-depth.ts` | WebXR depth (CPU or GPU) to world points |
+| `plugin/src/quest/hud-gl.ts` | The panel in the headset |
+| `plugin/src/quest/main.ts` | The page: session, sensor frames, sound, vibration, feed |
+
+To run it:
+
+1. On the Quest, enable developer mode (Meta Horizon app, Devices, Developer
+   mode) and connect the Quest to the Mac with a USB-C cable.
+2. On the Mac: `npm run dev` in `plugin/`, then
+   `adb reverse tcp:5173 tcp:5173`. WebXR needs a secure page, and
+   `localhost` counts as one; a LAN address such as `192.168.1.20` does not.
+3. In the Quest browser, open `http://localhost:5173/quest.html` and select
+   **Enter AR**. Allow the space and depth permissions.
+4. Trigger or pinch: Quiet (hazards only) or Live (all distances).
+
+The `local-floor` space of WebXR gives the floor height from the start, so
+there is no floor search at the beginning. The analyzer still searches again
+after a step.
+
+Tests: `npm test` runs the depth analyzer on synthetic headset scenes (floor,
+box, kerb down, kerb up, wall, two heights and two pitches) and the alert
+rules (desk, walk to a wall, a far drop that must not hide a STOP, no burst
+of pulses, walk detection). `npx tsc --noEmit` checks the page code.
+
+Not tested: nothing of the page has run on a Quest yet. Not known: which
+depth format the Quest browser gives (the page asks for all of them), and
+which vertical direction its depth texture has (the page finds it by itself
+in the first frames: see `xr-depth.ts`). The panel distance and size are
+estimates. The Quest has no object detector here, so there are no people,
+no frames, no pictures and no sign reading.
+
 ## What is tested, and what is not
 
 Tested on this Mac:
@@ -425,3 +475,59 @@ The relay passes any JSON message to all clients. A Muse or MindMesh hub can
 connect to `ws://<mac>:5173/feed?role=sensor` and send its own message type,
 for example `{ "type": "state", "load": 0.7 }`. The plugin can then use it in
 `policy.ts`, for example to show less when the wearer is overloaded.
+
+## Android: Viron Sense on an ARCore phone
+
+`android/` is an Android version of the sensing app. It does the same as the
+iPhone app for depth and alerts, and sends the same `sense` frames to the same
+relay (`src: "android-arcore"`), so the glasses plugin needs no change.
+
+Most Android phones have no LiDAR scanner. The app uses the ARCore Depth API
+(`DepthMode.AUTOMATIC`): depth from the motion of the camera, and from a
+time-of-flight sensor if the phone has one. The phone must be on the ARCore
+list of devices with depth support. If it is not, the app says so at Start.
+
+| File | What it does |
+|------|--------------|
+| `DepthAnalyzer.kt` | Port of `DepthAnalyzer.swift`: same settings, bins, floor search. No Android code, so it runs in JVM tests. |
+| `HazardAlert.kt` | Port of `HazardAlert.swift` (latch, trend, limits, modes, the order of the hazards), with `MotionTracker`, `NoteQueue` and the sound rule `SoundRoute`. No Android code. |
+| `SenseFrame.kt` | The JSON of `plugin/src/types.ts`. No Android code. |
+| `ArSensor.kt` | ARCore session, camera preview (GLSurfaceView), depth image to zones, 10 frames a second. |
+| `AlertOutput.kt` | Vibration (`VibrationEffect` waveform) and stereo tones (`AudioTrack`). |
+| `FeedClient.kt` | OkHttp WebSocket to `ws://<mac>:5173/feed?role=sensor`. Reconnects (0.5 s to 3 s), ping each 2 s, no backlog. |
+| `MainActivity.kt` | Address, Start/Stop, preview, status, Vibration, Sound, Alert for, Test. |
+
+Build and run (needs Android Studio, or a JDK 17+ and the Android SDK):
+
+1. The Gradle wrapper jar is not in the repository. Open `android/` in
+   Android Studio (it makes the wrapper), or run `gradle wrapper` in
+   `android/` once with Gradle 8.11 or newer installed.
+2. Connect the phone with USB debugging on, then `./gradlew installDebug`, or
+   press **Run** in Android Studio.
+3. Unit tests (no phone): `./gradlew test`. They are the synthetic scenes of
+   `ios/Tests/main.swift` (flat floor, box, pole, kerb down, kerb up, low
+   thing, portrait and landscape, two mount heights, walk over a kerb) and the
+   alert filter (desk, walk to a wall, critical mode, a quiet hazard that must
+   not hide a STOP, the sound rule, the JSON).
+4. On the phone: type the address that `npm run qr` prints, select **Start**,
+   allow the camera, and install Google Play Services for AR if it asks.
+   Move the phone a little at the start: ARCore needs motion before it gives
+   depth.
+
+The sound rule is the same as on the iPhone, with Android device types:
+sound only if each output is wired headphones, a USB headset, a BLE headset,
+a hearing aid, or a Bluetooth device with a headphone name ("AirPods", "Buds",
+"headphone", "headset", "earbud", "earphone"). Each tone is also pinned to that
+device, and stops if Android moves it to another device. Android has no
+silent-mode guard like iOS: the media stream plays in silent mode too.
+
+Not in the Android version: people and things in view (no detector), the
+vehicle alert (it needs the detector), pictures for the glasses, sign reading
+(a `read` request shows "not available on Android yet"), the glasses mode
+picker and the test log. Depth from motion is less exact than LiDAR, has
+gaps on plain walls and in low light, and needs the phone to move.
+
+Tested: the three files with no Android code, with JUnit on a plain JVM
+(33 tests pass). The whole app compiles with kotlinc against the Android 35
+platform, ARCore 1.46.0 and OkHttp 4.12.0. Not tested: a Gradle build, the
+app on a phone, and any real depth data.

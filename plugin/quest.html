@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Viron on Meta Quest 3</title>
+    <link rel="stylesheet" href="/src/page.css" />
+    <style>
+      #preview canvas { width: 100%; max-width: 576px; background: #20262f; border-radius: 8px; }
+      #link[data-ok='true'] { color: #3c9; }
+      select { font: inherit; padding: 0.3em; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Viron on Meta Quest 3</h1>
+      <p class="sub">
+        The headset reads its depth sensor, shows hazards in front of your eyes over the passthrough view, and
+        gives a sound and a controller vibration. It also sends the readings to the relay, so Even G2 glasses can show them.
+      </p>
+
+      <div class="bar">
+        <button id="enter" type="button">Enter AR</button>
+        <button id="test" type="button">Test alert</button>
+      </div>
+      <p class="hint" id="status">Checking WebXR...</p>
+
+      <h2>Settings</h2>
+      <div class="bar">
+        <button id="sound" type="button" aria-pressed="true">Sound</button>
+        <button id="haptics" type="button" aria-pressed="true">Controller vibration</button>
+        <button id="send" type="button" aria-pressed="true">Send to glasses</button>
+      </div>
+      <div class="bar">
+        <label for="alert-mode">Alert for</label>
+        <select id="alert-mode">
+          <option value="critical">Critical hazards</option>
+          <option value="approach">Each approach</option>
+          <option value="always">All hazards (tests)</option>
+        </select>
+      </div>
+
+      <h2>Now</h2>
+      <p class="hint">Display: <span id="mode">Quiet</span> (trigger or pinch: next mode)</p>
+      <p class="hint" id="alert">No hazard</p>
+      <p class="hint" id="zones">No sensor frame yet</p>
+      <p class="hint" id="depth">Depth: not started</p>
+      <p class="hint"><span id="link">Not connected to the relay</span> (<span id="feed"></span>)</p>
+      <div id="preview"></div>
+
+      <p class="hint">
+        This is a research prototype, not a safety device. Do the first tests indoors, in a clear room, with a second person.
+      </p>
+    </main>
+    <script type="module" src="/src/quest/main.ts"></script>
+  </body>
+</html>
