@@ -1,0 +1,84 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0d0c;
+  --panel: #131715;
+  --line: #262d29;
+  --text: #e7ece9;
+  --muted: #8d9892;
+  --green: #35e07a;
+  --warn: #ffb347;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+main { max-width: 640px; margin: 0 auto; padding: 20px 16px 32px; }
+h1 { margin: 0; font-size: 22px; letter-spacing: 0.01em; }
+h2 { margin: 28px 0 10px; font-size: 15px; color: var(--muted); font-weight: 600; }
+.sub { margin: 4px 0 16px; color: var(--muted); font-size: 14px; }
+
+/* Same proportions and box positions as the 576 x 288 glasses canvas. */
+.mirror {
+  position: relative;
+  width: 100%;
+  max-width: 460px;
+  aspect-ratio: 2 / 1;
+  container-type: inline-size;
+  background: #000;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--green);
+  overflow: hidden;
+}
+.mirror[data-level='0'] .cell { opacity: 0.6; }
+.cell { position: absolute; white-space: pre-line; font-size: 4.2cqw; line-height: 1.25; }
+.cell.left { left: 1.4%; top: 38.9%; width: 27.8%; }
+.cell.mid { left: 31.25%; top: 29.2%; width: 38.2%; }
+.cell.right { left: 72.9%; top: 38.9%; width: 25.7%; }
+.cell.foot { left: 1.4%; top: 81.9%; width: 97.2%; opacity: 0.6; }
+
+/* Picture mode: the picture is in the middle, the hazard text is under it. */
+.pic { display: none; position: absolute; left: 25%; top: 13.9%; width: 50%; height: 50%; filter: sepia(1) hue-rotate(75deg) saturate(4); mix-blend-mode: screen; }
+.mirror[data-mode='view'] .pic[src] { display: block; }
+.mirror[data-mode='view'] .cell.left { top: 33.3%; width: 22.2%; }
+.mirror[data-mode='view'] .cell.right { left: 76.4%; top: 33.3%; width: 22.2%; }
+.mirror[data-mode='view'] .cell.mid { left: 25%; top: 66%; width: 50%; white-space: nowrap; }
+.mirror[data-mode='view'] .cell.foot { top: 83.3%; }
+
+dl { margin: 18px 0 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 11px 14px; }
+dl > div + div { border-top: 1px solid var(--line); }
+dt { color: var(--muted); font-size: 14px; }
+dd { margin: 0; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+dd[data-ok='true'] { color: var(--green); }
+dd[data-ok='false'] { color: var(--warn); }
+
+button {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: #1c221f;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+button:hover { background: #242c28; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+button[aria-pressed='true'] { border-color: var(--green); color: var(--green); }
+
+.hint { margin: 12px 2px 0; color: var(--muted); font-size: 13px; }
+.url { word-break: break-all; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+
+/* Mock sensor page */
+.row { display: grid; grid-template-columns: 76px 1fr 72px; align-items: center; gap: 10px; padding: 8px 0; }
+.row label { font-size: 14px; color: var(--muted); }
+.row output { font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+input[type='range'] { width: 100%; accent-color: var(--green); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+/* Frames mode: a frame around each thing in view, and one line of hazard text. */
+.frame { position: absolute; box-sizing: border-box; border: 2px solid currentColor; border-radius: 4px; padding: 0.6cqw 1cqw; white-space: pre-line; font-size: 3.6cqw; line-height: 1.2; overflow: hidden; }
+.mirror[data-mode='track'] .cell.left { top: 33.3%; width: 22.2%; }
+.mirror[data-mode='track'] .cell.right { left: 76.4%; top: 33.3%; width: 22.2%; }
+.mirror[data-mode='track'] .cell.mid { left: 25%; top: 66%; width: 50%; white-space: nowrap; }
+.mirror[data-mode='track'] .cell.foot { top: 83.3%; }

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Viron P0</title>
+    <link rel="stylesheet" href="/src/page.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Viron P0</h1>
+      <p class="sub">Phone LiDAR and camera to Even G2</p>
+
+      <div id="mirror" class="mirror" data-level="0" aria-label="Copy of the glasses display">
+        <img id="m-img" class="pic" alt="" />
+        <div id="m-frames"></div>
+        <div id="m-left" class="cell left"></div>
+        <div id="m-mid" class="cell mid"></div>
+        <div id="m-right" class="cell right"></div>
+        <div id="m-foot" class="cell foot"></div>
+      </div>
+
+      <dl>
+        <div><dt>Glasses</dt><dd id="glasses">Looking for the Even Hub bridge</dd></div>
+        <div><dt>Feed</dt><dd id="link" data-ok="false">Not connected</dd></div>
+        <div><dt>Sensor</dt><dd id="src">none</dd></div>
+        <div><dt>Lag</dt><dd id="lag">no data</dd></div>
+        <div><dt>Mode</dt><dd><span id="mode">Quiet</span> <button id="toggle" type="button">Switch</button> <button id="read" type="button">Read sign</button></dd></div>
+      </dl>
+      <p class="hint">Tap a temple: quiet, live, frames, picture. Long press: read a sign. Double-tap: exit.</p>
+      <p class="hint url" id="feed"></p>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

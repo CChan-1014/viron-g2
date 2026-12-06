@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Viron P0 mock sensor</title>
+    <link rel="stylesheet" href="/src/page.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Mock sensor</h1>
+      <p class="sub">Stands in for the phone. Sends readings to the glasses plugin 10 times a second.</p>
+
+      <div id="mirror" class="mirror" data-level="0" aria-label="What the glasses show">
+        <img id="m-img" class="pic" alt="" />
+        <div id="m-left" class="cell left"></div>
+        <div id="m-mid" class="cell mid"></div>
+        <div id="m-right" class="cell right"></div>
+        <div id="m-foot" class="cell foot"></div>
+      </div>
+      <p class="hint" id="peers">Not connected</p>
+
+      <div class="bar">
+        <button id="send" type="button" aria-pressed="true">Sending</button>
+        <button id="walk" type="button" aria-pressed="false">Play walk</button>
+        <button id="reset" type="button">Clear all</button>
+      </div>
+
+      <h2>Readings (slider at the right end means nothing detected)</h2>
+      <div id="sliders"></div>
+      <div class="bar">
+        <button id="person" type="button" aria-pressed="false">Person ahead</button>
+        <button id="moving" type="button" aria-pressed="true">Wearer walks</button>
+      </div>
+
+      <h2>Note that is not urgent (it waits until the wearer stands)</h2>
+      <div class="bar">
+        <input id="note" type="text" value="Line 1 delayed 4 mins" maxlength="80" aria-label="Note text" />
+        <button id="note-send" type="button">Send note</button>
+      </div>
+      <p class="hint" id="note-state">No note waits.</p>
+    </main>
+    <script type="module" src="/src/mock.ts"></script>
+  </body>
+</html>

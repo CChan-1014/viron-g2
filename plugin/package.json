@@ -1,0 +1,30 @@
+{
+  "name": "viron-g2-plugin",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "sim": "evenhub-simulator http://localhost:5173",
+    "qr": "node scripts/qr.mjs",
+    "note": "node scripts/note.mjs",
+    "relay": "node relay/server.mjs",
+    "test": "node --test scripts/policy.test.ts",
+    "e2e": "node scripts/e2e.ts",
+    "check": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "pack": "npm run build && evenhub pack app.json dist -o viron-p0.ehpk"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "^0.0.16"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-cli": "^0.2.0",
+    "@evenrealities/evenhub-simulator": "^0.9.5",
+    "@types/node": "^26.6.11",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "ws": "^8.23.1"
+  }
+}

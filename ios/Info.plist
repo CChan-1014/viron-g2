@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>The camera and the LiDAR scanner measure the distance to obstacles in front of you.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Obstacle distances go to the glasses plugin through a computer on your local network.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- The feed is plain ws:// to an address that the user types.
+		     NSAllowsLocalNetworking is not sufficient: iOS does not count all
+		     addresses as local (for example 100.64.x.x on a campus network).
+		     iOS ignores NSAllowsArbitraryLoads if NSAllowsLocalNetworking is
+		     also there, so only this key is set. Prototype only. -->
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arkit</string>
+	</array>
+</dict>
+</plist>

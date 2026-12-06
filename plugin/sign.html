@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Viron test sign</title>
+    <style>
+      /* A sign on the computer screen, for a test of "Read sign" without a real
+         sign. Point the phone camera at it. Click, or press Space, for the next
+         sign. */
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: grid; place-items: center; background: #777;
+        font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; cursor: pointer;
+      }
+      #sign {
+        padding: 6vh 6vw; border: 1.2vh solid #fff; border-radius: 3vh; text-align: center;
+        font-weight: 700; font-size: 11vh; line-height: 1.15; max-width: 80vw;
+      }
+      #hint { position: fixed; bottom: 2vh; font-size: 14px; color: #ddd; }
+    </style>
+  </head>
+  <body>
+    <div id="sign"></div>
+    <div id="hint"></div>
+    <script>
+      const signs = [
+        { text: 'Platform 4\nNorthbound', back: '#0b3d91', ink: '#fff' },
+        { text: 'EXIT\nMain Street', back: '#0a6b2d', ink: '#fff' },
+        { text: 'Line 1 delayed\n4 minutes', back: '#111', ink: '#ffb000' },
+        { text: 'Caution\nWet floor', back: '#ffd400', ink: '#111' },
+        { text: 'Library closes\nat 11 pm', back: '#fff', ink: '#111' },
+      ]
+      let at = Number(new URLSearchParams(location.search).get('n') ?? 0) % signs.length
+      const el = document.getElementById('sign')
+      function show() {
+        const s = signs[at]
+        el.textContent = ''
+        s.text.split('\n').forEach((line) => el.appendChild(Object.assign(document.createElement('div'), { textContent: line })))
+        el.style.background = s.back
+        el.style.color = s.ink
+        document.getElementById('hint').textContent = `Sign ${at + 1} of ${signs.length}. Click or press Space for the next one.`
+      }
+      function next() { at = (at + 1) % signs.length; show() }
+      document.body.addEventListener('click', next)
+      document.addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); next() } })
+      show()
+    </script>
+  </body>
+</html>
