@@ -400,7 +400,11 @@ struct Looming {
 
     /// Seconds to contact, or nil if the thing does not come to the wearer.
     /// `halfWidth`: half of the angle that the thing fills, in radians.
-    func contact(halfWidth: Double) -> Double? {
+    /// `now`: the time now. Samples older than `seconds` do not count, also
+    /// when no new sample came (the thing is at the edge of the image): an old
+    /// approach must not give an alert after the wearer has stopped.
+    func contact(halfWidth: Double, now: Double? = nil) -> Double? {
+        let samples = now.map { now in self.samples.filter { now - $0.t <= Self.seconds } } ?? self.samples
         guard samples.count >= Self.minSamples, let first = samples.first, let last = samples.last,
               last.t - first.t >= Self.minSpan, last.size > first.size * 1.1 else { return nil }
         let rate = slope(samples.map { ($0.t, log($0.size)) })

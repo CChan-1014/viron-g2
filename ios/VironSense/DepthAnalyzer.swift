@@ -54,6 +54,10 @@ final class DepthAnalyzer {
         var minPoints = 10                    // points that make an obstacle
         var minFloorPoints = 30               // points that confirm the floor
         var relockFrames = 15                 // frames without floor before a new search
+        // The floor is out of view and the camera moved this far up or down:
+        // the wearer stepped down or up. Search for the floor now, so that the
+        // old floor gives no false drop or step. Higher than the bob of a walk.
+        var stepRelock: Float = 0.08
     }
 
     var settings = Settings()
@@ -61,6 +65,7 @@ final class DepthAnalyzer {
     /// Height of the floor in the ARKit world. nil until the floor is found.
     private(set) var floorY: Float?
     private var framesWithoutFloor = 0
+    private var baseHeight: Float?        // camera above the floor while the floor is in view
 
     private static let binSize: Float = 0.1
     // Floor search: heights from 0.4 m to 2.2 m below the camera, in 5 cm bins.
@@ -71,6 +76,7 @@ final class DepthAnalyzer {
     func resetFloor() {
         floorY = nil
         framesWithoutFloor = 0
+        baseHeight = nil
     }
 
     func analyze(_ input: DepthInput) -> Zones {
@@ -210,11 +216,20 @@ final class DepthAnalyzer {
         if let floor = floorY {
             if offsets.count >= s.minFloorPoints {
                 offsets.sort()
-                floorY = floor + 0.15 * offsets[offsets.count / 2]
+                let newFloor = floor + 0.15 * offsets[offsets.count / 2]
+                floorY = newFloor
                 framesWithoutFloor = 0
+                let height = cameraY - newFloor
+                baseHeight = baseHeight.map { $0 + 0.2 * (height - $0) } ?? height
                 return
             }
             framesWithoutFloor += 1
+            // A step down or up: the camera moved by a step while the floor is
+            // out of view. At the top of stairs the floor goes out of view too,
+            // but the camera stays at its height, so the drop stays.
+            if let base = baseHeight, abs(cameraY - floor - base) > s.stepRelock {
+                framesWithoutFloor = s.relockFrames
+            }
             if framesWithoutFloor < s.relockFrames { return }
         }
         // Search: the floor is the height with the most points below the camera.
@@ -224,6 +239,7 @@ final class DepthAnalyzer {
         let below = Self.searchNear + (Float(peak) + 0.5) * Self.searchBin
         floorY = cameraY - below
         framesWithoutFloor = 0
+        baseHeight = below
     }
 
     /// Distance of the nearest bin that, with the next bin, has enough points.

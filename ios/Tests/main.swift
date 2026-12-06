@@ -161,7 +161,7 @@ for i in 0..<60 {
         if firstDrop == nil { firstDrop = toEdge }
         lastDropBeforeEdge = d
     }
-    if toEdge < -2.0, r.drop != nil || r.step != nil || r.ahead != nil { falseAfter += 1 }
+    if toEdge < -0.4, r.drop != nil || r.step != nil || r.ahead != nil { falseAfter += 1 }
     frames.append(SenseFrame(t: 0, src: "mac-test", range: 5, ahead: SenseFrame.metres(r.ahead),
                              left: SenseFrame.metres(r.left), right: SenseFrame.metres(r.right),
                              drop: SenseFrame.metres(r.drop), step: SenseFrame.metres(r.step),
@@ -174,7 +174,7 @@ for i in 0..<60 {
 check("drop first reported when the edge is this far", firstDrop, near: 3.0, tolerance: 0.6)
 let quiet = falseAfter == 0
 if !quiet { failures += 1 }
-print("  \(quiet ? "ok  " : "FAIL") no alert 2 m after the step down (\(falseAfter) frames with one)")
+print("  \(quiet ? "ok  " : "FAIL") no alert 0.4 m after the step down (\(falseAfter) frames with one)")
 
 // MARK: - Send the walk through the relay
 

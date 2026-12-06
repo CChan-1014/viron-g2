@@ -92,8 +92,10 @@ final class ObjectTracker {
                 if thing.name != "Object" || items[index].name == "Person" { items[index].name = thing.name }
                 items[index].seenAt = time
                 if whole { items[index].looming.feed(size: size, bearing: bearing, time: time) }
-                items[index].ttc = Looming.vehicles.contains(items[index].name)
-                    ? items[index].looming.contact(halfWidth: halfAngle) : nil
+                // Only a whole frame says if the thing comes nearer. A car cut
+                // off at the edge of the image gets no time to contact.
+                items[index].ttc = whole && Looming.vehicles.contains(items[index].name)
+                    ? items[index].looming.contact(halfWidth: halfAngle, now: time) : nil
             } else {
                 var item = Item(id: nextID, name: thing.name, centre: centre, width: width, height: height, seenAt: time)
                 if whole { item.looming.feed(size: size, bearing: bearing, time: time) }

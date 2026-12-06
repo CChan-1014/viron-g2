@@ -78,7 +78,11 @@ final class SenseModel: ObservableObject {
     private var lastPulseAt = -Double.infinity
     private var lastQuietAt = -Double.infinity
     private var wasFiltered = false
-    private var readStarted: Date?
+    private var readStarted: Date?      // also under `alertLock`: written on the main thread, read on the sensor queue
+    // False after Stop. ARKit can still give a frame that was in its queue, and
+    // an object search can still finish: such a frame must not vibrate, sound,
+    // or go to the feed.
+    private var sensing = false
 
     init() {
         host = UserDefaults.standard.string(forKey: "host") ?? ""
@@ -151,12 +155,18 @@ final class SenseModel: ObservableObject {
         log.add("start", kind: alertMode,
                 text: "vibration \(hapticsOn ? "on" : "off"), sound \(soundOn ? "on" : "off"), camera AI \(cameraAI ? "on" : "off")")
         feed.connect(to: url)
+        alertLock.lock()
+        sensing = true
+        alertLock.unlock()
         sensor.start()
         running = true
         refreshLog()
     }
 
     func stop() {
+        alertLock.lock()
+        sensing = false
+        alertLock.unlock()
         sensor.stop()
         feed.disconnect()
         running = false
@@ -183,6 +193,10 @@ final class SenseModel: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         // The alerts do not need the feed: they work with no glasses and no computer.
         alertLock.lock()
+        guard sensing else {
+            alertLock.unlock()
+            return
+        }
         let pulse = alerts.feed(frame, time: now)
         let alert = alerts.text
         let filtered = alerts.filtered
@@ -225,8 +239,9 @@ final class SenseModel: ObservableObject {
         }
         if let note { deliver(note) }
         DispatchQueue.main.async {
+            guard self.running else { return }
             self.frame = frame
-            if self.running, self.alertText != alert { self.alertText = alert }
+            if self.alertText != alert { self.alertText = alert }
         }
     }
 
@@ -270,7 +285,9 @@ final class SenseModel: ObservableObject {
             signText = "Select Start first."
             return
         }
+        alertLock.lock()
         readStarted = Date()
+        alertLock.unlock()
         signText = "Reading..."
         show("◉ CAMERA: reading", seconds: 2)
         sensor.readSign()
@@ -278,7 +295,10 @@ final class SenseModel: ObservableObject {
 
     // Called on the sensor queue.
     private func signRead(_ text: String) {
-        let seconds = readStarted.map { Date().timeIntervalSince($0) } ?? 0
+        alertLock.lock()
+        let started = readStarted
+        alertLock.unlock()
+        let seconds = started.map { Date().timeIntervalSince($0) } ?? 0
         log.add("read", lagMs: seconds * 1000, text: text)
         refreshLog()
         show(text.isEmpty ? "No text found" : text, seconds: 8)

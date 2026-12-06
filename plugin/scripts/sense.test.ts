@@ -144,6 +144,50 @@ test('a seeded floor works from the first frame, at another height and pitch', (
   assert.ok(near(z.drop, hidden(1.5, 1.75, 0.2)), `drop ${z.drop}`)
 })
 
+/** Walks along -Z at 1.3 m a second over a kerb at `edge` metres. Gives, for
+ *  each frame, the distance past the edge and the zones. */
+function walkOver(kerbHeight: number, edge = 4, seconds = 6): { past: number; z: Zones }[] {
+  const scene: Scene = { kerbZ: -edge, kerbHeight }
+  const a = new DepthAnalyzer()
+  const out: { past: number; z: Zones }[] = []
+  for (let k = 0; k < seconds * 10; k++) {
+    const zPos = -1.3 * (k / 10)
+    const ground = zPos < -edge ? kerbHeight : 0
+    const M = pose([0, 1.6 + ground, zPos], 0.35)
+    const { points, count } = sample(scene, M)
+    out.push({ past: -zPos - edge, z: a.analyze(points, count, placeOf(M), lookOf(M)) })
+  }
+  return out
+}
+
+test('step down a kerb: the drop shows before, and no false drop after', () => {
+  const run = walkOver(-0.15)
+  assert.ok(run.some((x) => x.past < -1 && x.z.drop != null), 'no drop before the kerb')
+  const after = run.filter((x) => x.past > 0.4 && (x.z.drop != null || x.z.step != null))
+  assert.equal(after.length, 0, `false hazard after the step at ${after.map((x) => x.past.toFixed(1)).join(', ')} m`)
+})
+
+test('step up a kerb: no false step after', () => {
+  const run = walkOver(0.15)
+  assert.ok(run.some((x) => x.past < -1 && x.z.step != null), 'no step before the kerb')
+  const after = run.filter((x) => x.past > 0.4 && (x.z.drop != null || x.z.step != null))
+  assert.equal(after.length, 0, `false hazard after the step at ${after.map((x) => x.past.toFixed(1)).join(', ')} m`)
+})
+
+test('stand at the top of stairs: the drop stays', () => {
+  // The floor near the feet is out of view, but the sensor does not go down.
+  const scene: Scene = { kerbZ: -1.0, kerbHeight: -1.5 }
+  const a = new DepthAnalyzer()
+  a.seedFloor(0)
+  let z: Zones | null = null
+  for (let k = 0; k < 40; k++) {
+    const M = pose([0, 1.6, -0.5], 0.6)
+    const { points, count } = sample(scene, M)
+    z = a.analyze(points, count, placeOf(M), lookOf(M))
+  }
+  assert.ok(z!.drop != null, 'the drop went away')
+})
+
 // --- Alerts -------------------------------------------------------------------
 
 /** Plays readings at 10 frames a second. Returns the pulses. */

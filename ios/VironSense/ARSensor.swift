@@ -40,6 +40,10 @@ final class ARSensor: NSObject, ARSessionDelegate {
     private let tracker = ObjectTracker()
     private var motion = MotionTracker()
     private let finderQueue = DispatchQueue(label: "viron.objects", qos: .userInitiated)
+    // People detection runs on its own queue too, so that the depth and the
+    // alerts on `queue` never wait for Vision.
+    private let peopleQueue = DispatchQueue(label: "viron.people", qos: .userInitiated)
+    private var findingPeople = false
     private var finding = false
     private var cameraAI = true     // false: no search in the camera image
 
@@ -206,10 +210,29 @@ final class ARSensor: NSObject, ARSessionDelegate {
             }
         }
 
-        // People detection is slower than depth. Do it on every 3rd frame.
+        // People detection is slower than depth. Do it on every 3rd frame, on
+        // its own queue. The distance comes from the depth image of the same
+        // frame, when the result is back.
         frameCount += 1
-        if cameraAI, frameCount % 3 == 0 {
-            people = findPeople(in: frame.capturedImage, input: input)
+        if cameraAI, frameCount % 3 == 0, !findingPeople {
+            findingPeople = true
+            let image = frame.capturedImage
+            var then = input
+            peopleQueue.async { [weak self] in
+                let centres = Self.peopleCentres(in: image)
+                self?.queue.async {
+                    guard let self else { return }
+                    self.findingPeople = false
+                    guard self.cameraAI else { return } // turned off in the meantime
+                    CVPixelBufferLockBaseAddress(depth, .readOnly)
+                    if let base = CVPixelBufferGetBaseAddress(depth) {
+                        then.depth = UnsafePointer(base.assumingMemoryBound(to: Float32.self))
+                        then.confidence = nil
+                        self.people = self.locatePeople(centres, input: then)
+                    }
+                    CVPixelBufferUnlockBaseAddress(depth, .readOnly)
+                }
+            }
         }
 
         // Things in view: search 5 times a second, and never 2 searches at
@@ -347,9 +370,10 @@ final class ARSensor: NSObject, ARSessionDelegate {
 
     // MARK: - Camera: people
 
-    /// Finds people in the camera image with the Vision framework, and reads
-    /// the distance of each person from the depth image.
-    private func findPeople(in image: CVPixelBuffer, input: DepthInput) -> [Person] {
+    /// Finds people in the camera image with the Vision framework. Gives the
+    /// centre of each box in the upright image, with the origin at the bottom
+    /// left (as Vision gives it). Slow: not on the sensor queue.
+    private static func peopleCentres(in image: CVPixelBuffer) -> [(u: Float, v: Float)] {
         let request = VNDetectHumanRectanglesRequest()
         request.upperBodyOnly = false
         // The sensor image is landscape. `.right` tells Vision that the phone is upright.
@@ -359,14 +383,16 @@ final class ARSensor: NSObject, ARSessionDelegate {
         } catch {
             return []
         }
+        return (request.results ?? []).map { (Float($0.boundingBox.midX), Float($0.boundingBox.midY)) }
+    }
+
+    /// Reads the distance of each person from the depth image.
+    private func locatePeople(_ centres: [(u: Float, v: Float)], input: DepthInput) -> [Person] {
         var found: [Person] = []
-        for box in request.results ?? [] {
-            // Vision gives the box in the upright image, with the origin at the
-            // bottom left. Convert the box centre to the sensor image:
+        for (u, v) in centres {
+            // Convert the box centre to the sensor image:
             //   sensor x runs from the top of the upright image to the bottom,
             //   sensor y runs from the right of the upright image to the left.
-            let u = Float(box.boundingBox.midX)
-            let v = Float(box.boundingBox.midY)
             let px = Int((1 - v) * Float(input.width))
             let py = Int((1 - u) * Float(input.height))
             guard px >= 0, px < input.width, py >= 0, py < input.height,

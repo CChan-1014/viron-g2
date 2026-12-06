@@ -49,6 +49,10 @@ export const DEPTH_SETTINGS = {
   minFloorPoints: 30, // points that confirm the floor
   floorSearchPoints: 80, // points that find the floor in a search
   relockFrames: 15, // frames without floor before a new search
+  // The floor is out of view and the sensor moved this far up or down: the
+  // wearer stepped down or up. Search for the floor now, so that the old
+  // floor gives no false drop or step. Higher than the bob of a walk.
+  stepRelock: 0.08,
 }
 
 const BIN = 0.1
@@ -62,10 +66,12 @@ export class DepthAnalyzer {
   /** Height of the floor in the world. null until the floor is found. */
   floorY: number | null = null
   private framesWithoutFloor = 0
+  private baseHeight: number | null = null // sensor above the floor while the floor is in view
 
   resetFloor(): void {
     this.floorY = null
     this.framesWithoutFloor = 0
+    this.baseHeight = null
   }
 
   /** A floor height that is known already, for example from a WebXR
@@ -74,6 +80,7 @@ export class DepthAnalyzer {
   seedFloor(y: number): void {
     this.floorY = y
     this.framesWithoutFloor = 0
+    this.baseHeight = null
   }
 
   /**
@@ -186,9 +193,17 @@ export class DepthAnalyzer {
         offsets.sort((a, b) => a - b)
         this.floorY += 0.15 * offsets[Math.floor(offsets.length / 2)]
         this.framesWithoutFloor = 0
+        const height = cameraY - this.floorY
+        this.baseHeight = this.baseHeight == null ? height : this.baseHeight + 0.2 * (height - this.baseHeight)
         return
       }
       this.framesWithoutFloor++
+      // A step down or up: the sensor moved by a step while the floor is out
+      // of view. At the top of stairs the floor goes out of view too, but the
+      // sensor stays at its height, so the drop stays.
+      if (this.baseHeight != null && Math.abs(cameraY - this.floorY - this.baseHeight) > s.stepRelock) {
+        this.framesWithoutFloor = s.relockFrames
+      }
       if (this.framesWithoutFloor < s.relockFrames) return
     }
     // Search: the floor is the height with the most points below the sensor.
@@ -198,6 +213,7 @@ export class DepthAnalyzer {
     const below = SEARCH_NEAR + (peak + 0.5) * SEARCH_BIN
     this.floorY = cameraY - below
     this.framesWithoutFloor = 0
+    this.baseHeight = below
   }
 }
 

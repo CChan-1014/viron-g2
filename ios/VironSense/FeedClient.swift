@@ -15,6 +15,14 @@ final class FeedClient: NSObject, URLSessionWebSocketDelegate {
     private var isOpen = false
     private var sending = false
     private var waiting: [String: String] = [:]
+    private var sendStarted = Date.distantPast
+    private var pongAt = Date.distantPast
+
+    // When Wi-Fi drops without a word, the TCP link can stay half open for
+    // minutes: no error comes, and a send never finishes. A ping every 2 s
+    // finds this, and the link is opened again.
+    private static let pingSeconds = 2.0
+    private static let deadSeconds = 3.0
 
     func connect(to url: URL) {
         queue.async {
@@ -58,6 +66,7 @@ final class FeedClient: NSObject, URLSessionWebSocketDelegate {
         guard let kind = waiting["sense"] != nil ? "sense" : waiting.keys.first,
               let text = waiting.removeValue(forKey: kind) else { return }
         sending = true
+        sendStarted = Date()
         task.send(.string(text)) { [weak self] error in
             self?.queue.async {
                 guard let self, task === self.task else { return }
@@ -96,6 +105,29 @@ final class FeedClient: NSObject, URLSessionWebSocketDelegate {
         queue.asyncAfter(deadline: .now() + 1) { self.open() }
     }
 
+    /// Pings the relay while `t` is the open link. No answer, or a send that
+    /// does not finish: the link is dead, so open it again.
+    private func keepAlive(_ t: URLSessionWebSocketTask) {
+        queue.asyncAfter(deadline: .now() + Self.pingSeconds) { [weak self] in
+            guard let self, t === self.task, self.isOpen else { return }
+            let now = Date()
+            let stuck = self.sending && now.timeIntervalSince(self.sendStarted) > Self.deadSeconds
+            let silent = now.timeIntervalSince(self.pongAt) > Self.deadSeconds + Self.pingSeconds
+            if stuck || silent {
+                self.onError?(stuck ? "The link does not send: opening it again" : "No answer from the relay: opening the link again")
+                self.retry(t)
+                return
+            }
+            t.sendPing { [weak self] error in
+                self?.queue.async {
+                    guard let self, t === self.task else { return }
+                    if error != nil { self.retry(t) } else { self.pongAt = Date() }
+                }
+            }
+            self.keepAlive(t)
+        }
+    }
+
     private func setOpen(_ value: Bool) {
         guard value != isOpen else { return }
         isOpen = value
@@ -109,7 +141,9 @@ final class FeedClient: NSObject, URLSessionWebSocketDelegate {
         queue.async {
             guard webSocketTask === self.task else { return }
             self.onError?("")
+            self.pongAt = Date()
             self.setOpen(true)
+            self.keepAlive(webSocketTask)
         }
     }
 

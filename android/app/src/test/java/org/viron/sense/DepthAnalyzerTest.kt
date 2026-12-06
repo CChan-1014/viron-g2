@@ -178,10 +178,10 @@ class DepthAnalyzerTest {
             val r = zones(walker, kerb, cameraTransform(0f, 1.3f + ground, zPos, 0.26f, true))
             val toEdge = 4.0f + zPos
             if (r.drop != null && toEdge > 0 && firstDrop == null) firstDrop = toEdge
-            if (toEdge < -2.0f && (r.drop != null || r.step != null || r.ahead != null)) falseAfter += 1
+            if (toEdge < -0.4f && (r.drop != null || r.step != null || r.ahead != null)) falseAfter += 1
         }
         near("drop first reported when the edge is this far", firstDrop, 3.0f, 0.6f)
-        assertEquals("frames with an alert 2 m after the step down", 0, falseAfter)
+        assertEquals("frames with an alert 0.4 m after the step down", 0, falseAfter)
     }
 
     @Test fun lowConfidencePixelsAreSkipped() {

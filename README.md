@@ -146,7 +146,7 @@ get through. **Alert for** (in **Settings**) selects the rule:
 
 | Alert for | A pulse comes when |
 |-----------|--------------------|
-| Critical hazards (default) | The wearer walks, the hazard comes nearer, and the contact is 2 seconds away or less. A stop hazard or a near drop also gets a pulse. |
+| Critical hazards (default) | The wearer walks, the hazard comes nearer, and the contact is 2 seconds away or less. A stop hazard or a near drop that comes nearer gets a pulse at any speed, and one that shows suddenly gets one at once. A stop hazard that does not come nearer (a person who walks 0.8 m ahead at the same speed, a platform edge beside the path) gets no pulse. |
 | Each approach | The wearer walks and the hazard comes nearer. |
 | All hazards | A hazard is in range. For tests. |
 
@@ -402,6 +402,11 @@ build with the alerts, the notes, the log and the sign reader is installed.
 
 Not tested:
 
+- The fixes of December 2026 to the iPhone app (`HazardAlert.swift`,
+  `DepthAnalyzer.swift`, `ObjectTracker.swift`, `SenseModel.swift`,
+  `FeedClient.swift`, `ARSensor.swift`) were written without a Mac and are
+  not compiled yet. Build in Xcode and run `sh ios/Tests/run.sh` first. The
+  same logic in TypeScript and Kotlin passes its tests.
 - The vibration and the sound on the phone. The code compiles and is
   installed, but nobody has felt or heard it yet. Not known: how strong the
   vibration feels on the chest, and if the sound plays in AirPods while the
@@ -440,7 +445,10 @@ Not tested:
   It does not see a cyclist from behind or a car from the side.
 - LiDAR is weak in bright sun, on glass, and on black or wet surfaces.
 - A ramp can show as `STEP UP`.
-- After the wearer steps down or up, a stale alert can stay for about 1.5 s.
+- After the wearer steps down or up, the floor is searched again at once (the
+  sensor moved by a step while the floor was out of view), so no stale drop or
+  step stays. A step lower than 8 cm, or a ramp, can still give a stale alert
+  for about 1.5 s.
 - The detector knows only 80 kinds of things. A thing of another kind gets a
   frame only if it stands out in the image, and then the name can be wrong.
 - The detector model makes the app 120 MB. Its licence is the YOLO (darknet)
