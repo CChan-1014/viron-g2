@@ -162,23 +162,38 @@ final class HazardAlert {
         leftTrend.feed(f.left, time: time)
         rightTrend.feed(f.right, time: time)
 
-        guard var cue = Self.vehicle(in: f.objects) ?? cue() else {
-            lastKind = nil
-            text = ""
-            filtered = false
-            return nil
-        }
-        if cue.pulse.kind != .vehicle {
-            let speed = trend(for: cue.pulse.kind).closing
-            cue.pulse.closing = speed
-            if let speed, speed > 0.05 { cue.pulse.ttc = cue.pulse.distance / speed }
-            if let why = quiet(cue.pulse, moved: f.moved, time: time) {
-                // The hazard is there, but an alert is not useful now.
-                text = "\(cue.pulse.text) (quiet: \(why))"
-                filtered = true
-                lastKind = nil
-                return nil
+        let candidates = cues()
+        var chosen = Self.vehicle(in: f.objects)
+        var quietText: String?
+        if chosen == nil {
+            // The most important hazard that needs an alert now. A quiet
+            // hazard must not hide one behind it: a far drop that is not
+            // critical must not hide a STOP.
+            for var c in candidates {
+                let speed = trend(for: c.pulse.kind).closing
+                c.pulse.closing = speed
+                if let speed, speed > 0.05 { c.pulse.ttc = c.pulse.distance / speed }
+                if let why = quiet(c.pulse, moved: f.moved, time: time) {
+                    if quietText == nil { quietText = "\(c.pulse.text) (quiet: \(why))" }
+                    continue
+                }
+                chosen = c
+                break
             }
+        }
+        guard let cue = chosen else {
+            if let quietText {
+                // A hazard is there, but an alert is not useful now. `lastKind`
+                // and `lastAt` stay, so a hazard at the edge of a rule does not
+                // get a new "first" pulse each time it comes back.
+                text = quietText
+                filtered = true
+            } else {
+                lastKind = nil
+                text = ""
+                filtered = false
+            }
+            return nil
         }
         text = cue.pulse.text
         filtered = false
@@ -221,19 +236,28 @@ final class HazardAlert {
         return nil
     }
 
-    // The most important hazard, in the same order as on the glasses.
-    private func cue() -> (pulse: Pulse, interval: Double)? {
-        if drop.active, let d = drop.value { return Self.make(.drop, distance: d) }
-        if stop.active, let d = stop.value { return Self.make(.stop, distance: d) }
-        if step.active, let d = step.value { return Self.make(.step, distance: d) }
-        if ahead.active, let d = ahead.value { return Self.make(.ahead, distance: d) }
+    // All active hazards, the most important first, in the same order as on
+    // the glasses: level 2 before level 1, then the nearer one. A wall at the
+    // side comes last.
+    private func cues() -> [(pulse: Pulse, interval: Double)] {
+        var out: [(pulse: Pulse, interval: Double)] = []
+        if drop.active, let d = drop.value { out.append(Self.make(.drop, distance: d)) }
+        if stop.active, let d = stop.value {
+            out.append(Self.make(.stop, distance: d))
+        } else if ahead.active, let d = ahead.value {
+            out.append(Self.make(.ahead, distance: d))
+        }
+        if step.active, let d = step.value { out.append(Self.make(.step, distance: d)) }
+        out.sort { a, b in
+            a.pulse.level != b.pulse.level ? a.pulse.level > b.pulse.level : a.pulse.distance < b.pulse.distance
+        }
         let l = left.active ? left.value : nil
         let r = right.active ? right.value : nil
         if l != nil || r != nil {
             let pan: Float = (l != nil && r != nil) ? 0 : (l != nil ? -1 : 1)
-            return Self.make(.side, distance: min(l ?? .infinity, r ?? .infinity), pan: pan)
+            out.append(Self.make(.side, distance: min(l ?? .infinity, r ?? .infinity), pan: pan))
         }
-        return nil
+        return out
     }
 
     /// A vehicle on a collision course, the one with the least time first.
@@ -243,7 +267,7 @@ final class HazardAlert {
         // The place in the image gives the ear: the left edge is the left ear.
         let pan = Float(min(1, max(-1, (thing.x + thing.w / 2 - 0.5) * 2.5)))
         let side = pan < -0.3 ? "LEFT" : pan > 0.3 ? "RIGHT" : "AHEAD"
-        let pulse = Pulse(kind: .vehicle, distance: thing.d ?? 0, level: 2, pan: pan, strength: 1, taps: 1,
+        let pulse = Pulse(kind: .vehicle, distance: thing.d ?? 0, level: 2, pan: pan, strength: 1, taps: 2,
                           tones: [.init(hz: 1047, seconds: 0.06), .init(hz: 1568, seconds: 0.09)],
                           text: "\(thing.name.uppercased()) \(side) \(String(format: "%.1f", ttc)) s",
                           closing: nil, ttc: ttc)
@@ -290,7 +314,7 @@ final class HazardAlert {
             p.strength = 0.3
             return (p, 1.2)
         case .vehicle:
-            var p = pulse(level: 2, n: 1, taps: 1,
+            var p = pulse(level: 2, n: 1, taps: 2,
                           tones: [.init(hz: 1047, seconds: 0.06), .init(hz: 1568, seconds: 0.09)],
                           text: pan < -0.3 ? "CAR LEFT" : pan > 0.3 ? "CAR RIGHT" : "CAR AHEAD")
             p.distance = d
