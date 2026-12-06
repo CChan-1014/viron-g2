@@ -56,6 +56,18 @@ test('a near drop is level 2, a far drop is level 1', () => {
   assert.equal(drops[drops.length - 1].hud.level, 2)
 })
 
+test('a far drop does not hide a near obstacle', () => {
+  const p = new Policy()
+  for (let ms = 0; ms <= 500; ms += 100) p.push(frame(ms, { drop: 2.8, ahead: 0.6 }), ms)
+  const hud = p.render(500)
+  assert.ok(hud.mid.startsWith('■ STOP'), `showed ${JSON.stringify(hud.mid)}`)
+  assert.equal(hud.level, 2)
+  // A near drop and a nearer obstacle: both act now, the nearer one shows.
+  const q = new Policy()
+  for (let ms = 0; ms <= 500; ms += 100) q.push(frame(ms, { drop: 1.2, ahead: 2.0 }), ms)
+  assert.ok(q.render(500).mid.startsWith('▼ DROP'))
+})
+
 test('blocked path suggests the side with more room', () => {
   const run = play('quiet')
   const blocked = run.find((x) => x.hud.mid.startsWith('● PERSON'))!

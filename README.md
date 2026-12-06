@@ -48,6 +48,10 @@ The glasses show:
 | `More room on the left` | The way is blocked and one side has more room |
 | `NO SENSOR` | No frame from the phone for 1.5 seconds |
 
+If there are two hazards at the same time, the more urgent one shows (`STOP`
+and a drop nearer than 1.5 m first), and of two equal ones the nearer one. So a
+far drop never hides an obstacle right in front.
+
 Tap a temple to go to the next mode, or select the mode in Viron Sense
 (**Glasses show**: Hazards, Distances, Picture). Double-tap to exit.
 

@@ -102,28 +102,32 @@ export class Policy {
     const seen = f.objects[0]
     const thing = seen ? (seen.d != null ? `${seen.name} ${fmt(seen.d)}` : seen.name) : ''
 
-    let mid = ''
-    let level: 0 | 1 | 2 = 0
-    let blocked = false
+    // The most urgent hazard shows: level 2 before level 1, and the nearer one
+    // when two have the same level. So a far drop never hides a near obstacle.
+    const hazards: { mid: string; level: 1 | 2; d: number; blocked: boolean }[] = []
     if (this.drop.active && this.drop.value != null) {
-      mid = `▼ DROP\n${fmt(this.drop.value)}`
-      level = this.drop.value <= LIMITS.dropNear ? 2 : 1
-    } else if (this.stop.active && this.stop.value != null) {
-      mid = `■ STOP\n${fmt(this.stop.value)}`
-      level = 2
-      blocked = true
-    } else if (this.step.active && this.step.value != null) {
-      mid = `▲ STEP UP\n${fmt(this.step.value)}`
-      level = 1
+      const d = this.drop.value
+      hazards.push({ mid: `▼ DROP\n${fmt(d)}`, level: d <= LIMITS.dropNear ? 2 : 1, d, blocked: false })
+    }
+    if (this.stop.active && this.stop.value != null) {
+      hazards.push({ mid: `■ STOP\n${fmt(this.stop.value)}`, level: 2, d: this.stop.value, blocked: true })
     } else if (this.ahead.active && this.ahead.value != null) {
       const d = this.ahead.value
       const person = f.people.some((p) => p.side === 'C' && Math.abs(p.d - d) < 0.7)
-      mid = `${person ? '● PERSON' : '● AHEAD'}\n${fmt(d)}`
-      level = 1
-      blocked = true
-    } else if (live) {
+      hazards.push({ mid: `${person ? '● PERSON' : '● AHEAD'}\n${fmt(d)}`, level: 1, d, blocked: true })
+    }
+    if (this.step.active && this.step.value != null) {
+      hazards.push({ mid: `▲ STEP UP\n${fmt(this.step.value)}`, level: 1, d: this.step.value, blocked: false })
+    }
+    hazards.sort((a, b) => b.level - a.level || a.d - b.d)
+    const top = hazards[0]
+
+    let mid = top?.mid ?? ''
+    let level: 0 | 1 | 2 = top?.level ?? 0
+    let blocked = top?.blocked ?? false
+    if (!top && live) {
       mid = f.ahead != null ? fmt(f.ahead) : 'clear'
-    } else if (this.mode === 'view' && thing) {
+    } else if (!top && this.mode === 'view' && thing) {
       // Picture mode, no hazard: name the thing that the phone points at.
       mid = thing
     }
