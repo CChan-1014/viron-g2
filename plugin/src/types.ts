@@ -60,6 +60,47 @@ export function toShowMsg(m: any): ShowMsg | null {
   return { type: 'show', text: m.text.replace(/\s+/g, ' ').trim().slice(0, 120), seconds: Math.min(30, Math.max(1, seconds)) }
 }
 
+// The state of the wearer, from a Muse headband through the Muse bridge
+// (`muse/bridge.ts`). `level` is a band-power ratio of the EEG against the
+// range of this session. It is an estimate of arousal. It is not emotion,
+// stress, focus or thought.
+export interface MuseMsg {
+  type: 'muse'
+  t: number
+  src: string // 'muselog-osc'
+  // no_claim: the electrodes cannot support a number. `reason` says why.
+  state: 'ok' | 'settling' | 'no_claim'
+  reason: string | null
+  contact: number[] | null // TP9, AF7, AF8, TP10: 1 good, 2 medium, 4 bad
+  index: number | null // (beta + gamma) / (alpha + theta)
+  level: number | null // 0...1 in the range of this session
+  ready: number // 0...1: how much of the settling time is done
+  rate: number | null // EEG samples a second that arrive
+  acc: number[] | null // accelerometer of the headband, g
+}
+
+export function toMuseMsg(m: any): MuseMsg | null {
+  if (!m || m.type !== 'muse') return null
+  const state = m.state === 'ok' || m.state === 'settling' ? m.state : 'no_claim'
+  const list = (v: any, n: number): number[] | null =>
+    Array.isArray(v) && v.length >= n && v.slice(0, n).every((x: unknown) => num(x) != null) ? v.slice(0, n) : null
+  const level = num(m.level)
+  return {
+    type: 'muse',
+    t: num(m.t) ?? Date.now(),
+    src: typeof m.src === 'string' ? m.src : 'unknown',
+    // A number without the state `ok` is not a claim: drop it.
+    state: state === 'ok' && level == null ? 'no_claim' : state,
+    reason: typeof m.reason === 'string' ? m.reason.slice(0, 60) : null,
+    contact: list(m.contact, 4),
+    index: num(m.index),
+    level: state === 'ok' && level != null ? Math.min(1, Math.max(0, level)) : null,
+    ready: Math.min(1, Math.max(0, num(m.ready) ?? 0)),
+    rate: num(m.rate),
+    acc: list(m.acc, 3),
+  }
+}
+
 export interface HudState {
   left: string
   mid: string

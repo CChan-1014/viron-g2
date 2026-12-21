@@ -10,7 +10,8 @@ final class ARSensor {
     var onStatus: ((String) -> Void)?
     var onImage: ((ImageMessage) -> Void)?
     var onFinder: ((String) -> Void)?
-    var onSign: ((String) -> Void)?
+    var onSign: ((SignReader.Sign?) -> Void)?
+    var onCapture: ((Int) -> Void)?
     func start() {}
     func stop() {}
     func relockFloor() {}
@@ -18,6 +19,7 @@ final class ARSensor {
     func requestImages() {}
     func setCameraAI(_ on: Bool) {}
     func readSign() {}
+    func setCapture(_ folder: URL?) {}
 }
 
 // Stand-in for AlertOutput.swift, which needs the audio session and the haptic

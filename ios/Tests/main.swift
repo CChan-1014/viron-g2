@@ -772,6 +772,18 @@ do {
     ]) == "Entrance on your right")
     expect("unsure text is not read", SignReader.pick([line("Xq#", x: 0.35, y: 0.5, h: 0.08, c: 0.2)]).isEmpty)
     expect("no text: empty", SignReader.pick([]).isEmpty)
+    // The box starts at x and is 0.3 wide, so its middle is at x + 0.15.
+    let atLeft = SignReader.pickSign([line("Entrance", x: 0.05, y: 0.5, h: 0.08)])
+    let atRight = SignReader.pickSign([line("Entrance", x: 0.6, y: 0.5, h: 0.08)])
+    let inFront = SignReader.pickSign([line("Entrance", x: 0.35, y: 0.5, h: 0.08)])
+    expect("a sign at the left: arrow and words say left",
+           atLeft?.side == "left" && atLeft?.shown == "◀ Entrance" && atLeft?.place == "on your left")
+    expect("a sign at the right: arrow and words say right",
+           atRight?.side == "right" && atRight?.shown == "▶ Entrance" && atRight?.place == "on your right")
+    expect("a sign in the middle: no arrow", inFront?.side == "ahead" && inFront?.shown == "Entrance")
+    expect("two lines of one sign: the side comes from their middle", SignReader.pickSign([
+        line("Platform 2", x: 0.62, y: 0.52, h: 0.07), line("Line 1", x: 0.58, y: 0.42, h: 0.06),
+    ])?.side == "right")
 
     // The real text reader of the system, on a drawn sign. The image is in
     // the orientation of the sensor, as on the phone.
@@ -828,8 +840,20 @@ do {
            !SoundRoute.isPrivate([Out(kind: .bluetooth, name: "AirPods"), Out(kind: .other, name: "Speaker")]))
     print("     \(SoundRoute.text([Out(kind: .other, name: "Speaker")], soundOn: true))")
     print("     \(SoundRoute.text([Out(kind: .bluetooth, name: "AirPods Pro")], soundOn: true))")
+    let sos0 = HazardAlert.make(.sos, distance: 0).pulse
     let longest = HazardAlert.samples.map { $0.tones.reduce(0) { $0 + $1.seconds } }.max() ?? 0
     expect("each sound is 0.16 s or shorter", longest <= 0.161, "\(longest) s")
+    let tick = HazardAlert.make(.side, distance: 1.0, pan: -1).pulse
+    expect("side hazard, sound plays: soft tick in the ear, no vibration", tick.reaching(sound: true).taps == 0)
+    expect("side hazard, no sound: one vibration, so the hazard has an output",
+           tick.reaching(sound: false).taps == 1 && tick.reaching(sound: false).pan == -1)
+    let ahead = HazardAlert.make(.ahead, distance: 2.0).pulse
+    expect("other hazards do not change", ahead.reaching(sound: false) == ahead && sos0.reaching(sound: false) == sos0)
+    let cueL = Pulse.test(pan: -1), cueR = Pulse.test(pan: 1)
+    expect("test cue: left ear then right ear, one vibration each, short",
+           cueL.pan == -1 && cueR.pan == 1 && cueL.taps == 1 && cueR.taps == 1 && cueL.tones[0].seconds <= 0.16)
+    let sos = sos0
+    expect("silent capture: one vibration and no sound", sos.taps == 1 && sos.tones.isEmpty && sos.level == 0)
 }
 
 print(failures == 0 ? "\nALL PASS" : "\n\(failures) FAILED")

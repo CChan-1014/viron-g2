@@ -16,7 +16,8 @@ final class ARSensor: NSObject, ARSessionDelegate {
     var onStatus: ((String) -> Void)?
     var onImage: ((ImageMessage) -> Void)?    // called on the sensor queue
     var onFinder: ((String) -> Void)?         // "YOLOv3" or "Vision", after the first search
-    var onSign: ((String) -> Void)?           // the text of a sign, or "" (sensor queue)
+    var onSign: ((SignReader.Sign?) -> Void)? // the sign that was read, or nil (sensor queue)
+    var onCapture: ((Int) -> Void)?           // pictures saved in this capture (capture queue)
 
     private let analyzer = DepthAnalyzer()
     private let queue = DispatchQueue(label: "viron.sensor", qos: .userInitiated)
@@ -49,6 +50,15 @@ final class ARSensor: NSObject, ARSessionDelegate {
     private var readPending = false
     private var readUntil: TimeInterval = 0
     private var readingNow = false
+
+    // Silent capture (scenario 04): one camera picture a second goes to a
+    // folder on the phone, only while the wearer has it switched on.
+    static let captureLimit = 900             // pictures: 15 minutes
+    private let captureQueue = DispatchQueue(label: "viron.capture", qos: .utility)
+    private let captureContext = CIContext()
+    private var captureFolder: URL?
+    private var captureCount = 0
+    private var lastCapture: TimeInterval = 0
 
     static var isSupported: Bool {
         ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
@@ -107,6 +117,15 @@ final class ARSensor: NSObject, ARSessionDelegate {
         }
     }
 
+    /// A folder: save one camera picture a second there. nil: stop.
+    func setCapture(_ folder: URL?) {
+        queue.async {
+            self.captureFolder = folder
+            self.captureCount = 0
+            self.lastCapture = 0
+        }
+    }
+
     /// Reads the text of a sign from the camera images of the next second.
     /// The result comes through `onSign`.
     func readSign() {
@@ -129,6 +148,23 @@ final class ARSensor: NSObject, ARSessionDelegate {
         guard frame.timestamp - lastSent >= interval - 0.005,
               let depthData = frame.sceneDepth else { return }
         lastSent = frame.timestamp
+
+        if let folder = captureFolder, captureCount < Self.captureLimit, frame.timestamp - lastCapture >= 1 {
+            lastCapture = frame.timestamp
+            captureCount += 1
+            let number = captureCount
+            let image = frame.capturedImage
+            captureQueue.async { [weak self] in
+                guard let self else { return }
+                // The phone is upright, and the camera image is on its side.
+                let picture = CIImage(cvPixelBuffer: image).oriented(.right)
+                    .transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5))
+                guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                      let data = self.captureContext.jpegRepresentation(of: picture, colorSpace: space) else { return }
+                let file = folder.appendingPathComponent(String(format: "%04d.jpg", number))
+                if (try? data.write(to: file)) != nil { self.onCapture?(number) }
+            }
+        }
 
         let depth = depthData.depthMap
         guard CVPixelBufferGetPixelFormatType(depth) == kCVPixelFormatType_DepthFloat32 else { return }
@@ -190,19 +226,19 @@ final class ARSensor: NSObject, ARSessionDelegate {
                 readingNow = true
                 let image = frame.capturedImage
                 readerQueue.async { [weak self] in
-                    let text = SignReader.read(image)
+                    let sign = SignReader.readSign(image)
                     self?.queue.async {
                         guard let self else { return }
                         self.readingNow = false
-                        guard self.readPending, !text.isEmpty else { return }
+                        guard self.readPending, let sign else { return }
                         self.readPending = false
-                        self.onSign?(text)
+                        self.onSign?(sign)
                     }
                 }
             } else {
                 // The second is over, and no image had text.
                 readPending = false
-                onSign?("")
+                onSign?(nil)
             }
         }
 

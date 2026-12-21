@@ -148,6 +148,18 @@ struct ContentView: View {
                     .buttonStyle(.bordered)
             }
 
+            // Scenario 04: the touch way to start the silent capture.
+            HStack(spacing: 8) {
+                Button(model.sosOn ? "Stop SOS" : "Silent SOS") { model.setSOS(!model.sosOn, by: "phone") }
+                    .buttonStyle(.bordered)
+                    .tint(model.sosOn ? .red : nil)
+                    .disabled(!model.running)
+                Text(model.sosOn ? "Capture on: \(model.sosPictures) pictures, no sound" : "No capture")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .controlSize(.small)
+
             // Marks for the test: a person who watches presses these.
             HStack(spacing: 8) {
                 Text("Mark").font(.footnote).foregroundStyle(.secondary)
@@ -193,6 +205,7 @@ struct ContentView: View {
                         Text("Each approach").tag("approach")
                         Text("All hazards").tag("always")
                     }
+                    Button("Test cue: left ear, right ear, glasses") { model.testCue() }
                     Button("Test: play the next sample") { model.testAlert() }
                 } header: {
                     Text("Hazard alerts from the phone")

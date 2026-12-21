@@ -59,7 +59,7 @@ final class EventLog {
     }
 
     /// Types: start, stop, alert, quiet, note_in, note_out, read, mark_hazard,
-    /// mark_false, mode.
+    /// mark_false, mode, sos, test.
     func add(_ type: String, kind: String = "", level: Int? = nil, distance: Double? = nil,
              ttc: Double? = nil, closing: Double? = nil, moved: Double? = nil, lagMs: Double? = nil,
              text: String = "", at date: Date = Date()) {

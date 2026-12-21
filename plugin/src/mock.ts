@@ -139,7 +139,10 @@ $('reset').addEventListener('click', () => {
 
 const feed = openFeed(feedUrl('sensor'), {
   message(m) {
-    if (m?.type === 'view') {
+    if (m?.type === 'sos' && typeof m.want === 'boolean') {
+      // The mock stands in for the phone: it says that the capture changed.
+      feed.send({ type: 'sos', on: m.want, pictures: 0 })
+    } else if (m?.type === 'view') {
       viewWanted = performance.now()
     } else if (m?.type === 'hud') {
       for (const k of ['left', 'mid', 'right', 'foot'] as const) $(`m-${k}`).textContent = m[k] ?? ''

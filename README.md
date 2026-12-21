@@ -130,7 +130,7 @@ the stronger the pulses. The limits are the same as on the glasses
 | Stop, nearer than 1.0 m | 1, long and strong | high tone | 0.2 s |
 | Drop | 2 | tone that goes down | 0.9 s to 0.25 s |
 | Step up | 1 | tone that goes up | 1.0 s to 0.4 s |
-| Wall at one side, nearer than 1.5 m | none | soft tick in the ear of that side | 1.2 s |
+| Wall at one side, nearer than 1.5 m | none if the sound plays; 1 if no sound can play | soft tick in the ear of that side | 1.2 s |
 
 | Vehicle on a collision course | 2, strong | two tones that go up, in the ear of that side | 0.25 s |
 | Note that is not urgent | 1, soft | two soft tones | one time |
@@ -196,7 +196,17 @@ npm run note -- "Line 1 delayed 4 mins"
 The mock sensor page has a **Send note** button and a **Wearer walks** button
 for the same test without the phone.
 
+### Test cue
+
+The first step of a test session: **Test cue** on the plugin page, or
+**Test cue: left ear, right ear, glasses** in the settings of Viron Sense.
+The phone plays a tone in the left ear and then in the right ear, each with
+one vibration. At the same time the glasses show `◀ TEST`, then `TEST ▶`,
+then `done`. The bottom line says if the system is live and if the headband
+is on the head: `Phone live | Muse on head`.
+
 ### Read a sign
+
 
 A long press on a temple of the glasses, or **Read sign** in Viron Sense,
 starts it. The phone reads the text in the camera image for 1 second (Apple
@@ -204,6 +214,11 @@ Vision, on the phone). It takes the large text near the middle of the image.
 The text shows at the bottom edge of the glasses, and the phone says it in
 AirPods if **Sound** is on. No image and no text goes to a server. While it
 reads, the glasses show `◉ CAMERA: reading`.
+
+The cue also says where the sign is in the view of the camera. A sign at a
+side gets an arrow on the glasses (`▶ Entrance`), a soft tick in the ear of
+that side, and the words: "Entrance, on your right". A sign in the middle
+gets no arrow, and the word "ahead".
 
 ### Test log
 
@@ -310,6 +325,12 @@ Tested on this Mac:
   text updates, tap, double-tap, hot reload.
 - The display policy and the frame layout (10 unit tests) and the full path mock sensor, relay,
   plugin (`npm run e2e`).
+- The Muse bridge with a made-up headband (`npm test`: 40 tests in all), and
+  in the plugin page in a browser: the level follows the made-up signal, and
+  the made-up signals of the wearer start, cancel and stop the silent SOS and
+  start the sign reader.
+- The phone app with the silent capture compiles with Xcode 27.2 for the
+  iPhone, with no errors and no warnings.
 - The depth logic on 9 synthetic scenes (`sh ios/Tests/run.sh`): flat floor,
   box, pole, kerb down, kerb up, low object, two mount heights, portrait and
   landscape, and a walk over a kerb.
@@ -402,8 +423,17 @@ Not tested:
 - The sign reader takes one text block. It does not translate.
 - ARKit keeps the camera on all the time for the depth data. "Camera for 1
   second" means that the text reader uses the image for 1 second.
-- Not built: the covert trigger of scenario 04 (needs the Muse), and a change
+- The silent trigger of scenario 04 is built, but its limits are not tested
+  on a real head. Not built: a silent alert to another person, and a change
   from sound to vibration when the place is loud.
+- In frames mode, hazard text hides the silent SOS line.
+- The vibration of the phone has no side. With no sound, a hazard at the
+  left and a hazard at the right feel the same.
+- The side of a sign is its place in the camera image. The reader does not
+  read an arrow that is printed on the sign.
+- A person who comes from the side is found only when 1.5 m away or nearer.
+  The camera looks ahead (about 50 degrees), and only vehicles get the
+  collision check.
 - The relay has no login and no encryption. Use it only on a network you trust.
 - This is a research prototype. It is not a safety device. Do the first tests
   indoors, and outdoors only with a second person.
@@ -415,9 +445,136 @@ relay (`npm run relay`) on a small computer, or move the relay into the phone
 app. Set the relay address at build time (`VITE_FEED_URL=ws://host:8787/feed`)
 and add its origin to `permissions` in `plugin/app.json`.
 
-## Next: the "invironment" path
+## The "invironment" path: Muse headband
 
-The relay passes any JSON message to all clients. A Muse or MindMesh hub can
-connect to `ws://<mac>:5173/feed?role=sensor` and send its own message type,
-for example `{ "type": "state", "load": 0.7 }`. The plugin can then use it in
-`policy.ts`, for example to show less when the wearer is overloaded.
+A Muse headband gives the state of the wearer to the same feed as the phone.
+
+```
+Muse --Bluetooth--> MuseLog (phone) --OSC, Wi-Fi--> Muse bridge (Mac) --> relay --> glasses plugin
+```
+
+MuseLog is not changed. The bridge (`plugin/muse/bridge.ts`) reads the OSC
+stream that MuseLog already sends, and sends one `muse` message to the feed
+2 times a second.
+
+1. Start the dev server (`npm run dev`), then the bridge: `npm run muse`. The
+   bridge prints the address of this computer.
+2. Phone and Mac on the same Wi-Fi. In MuseLog: connect the headband, open
+   OSC Streaming Settings, set Target IP to that address, port 5000,
+   "Full-rate raw EEG" on, then Start Streaming.
+3. Keep MuseLog open and in front, with the phone screen on.
+4. The line "Muse" on the plugin page shows the state. In live mode, the
+   bottom line of the glasses shows it too ("Muse 62%").
+
+The `muse` message:
+
+| key | meaning |
+|---|---|
+| `state` | `ok`, `settling` (the first 30 seconds), or `no_claim` |
+| `reason` | why there is no claim, for example `poor contact: TP9, AF7` |
+| `contact` | contact for TP9, AF7, AF8, TP10: 1 good, 2 medium, 4 bad |
+| `index` | band-power ratio of the EEG, (beta + gamma) / (alpha + theta) |
+| `level` | the index in the range of the last 5 minutes, 0 to 1 |
+| `acc` | accelerometer of the headband, in g |
+
+Rules, the same as in MuseLog:
+
+- The level is an estimate of arousal. It is not emotion, stress, focus or
+  thought. Muscle activity of the jaw, the forehead and the neck also raises
+  it.
+- No number without contact: at least 3 of the 4 electrodes must have contact
+  1 or 2, and at least 2 must have contact 1. If not, the state is `no_claim`.
+  A window without a claim does not change the session range.
+- The bridge calculates the band powers from the raw EEG (2-second windows),
+  for each electrode, and uses the median.
+
+Test without a headband: `npm run muse:fake` sends a made-up headband to the
+bridge (`--contact 4,4,2,1` for bad contact, `--rate 64` for full rate off).
+`npm test` includes the bridge logic on a simulated clock, and the full path
+made-up headband, OSC, bridge, relay, feed client.
+
+Not tested: a real headband with this bridge, and the real G2. With
+"Full-rate raw EEG" off, MuseLog sends each 4th sample with no filter, so
+noise from 34 to 49 Hz adds to the beta band: keep it on. The glasses do not
+use the level for a decision yet.
+
+### Signals of the wearer
+
+The bridge also finds 4 deliberate signals (`plugin/muse/gestures.ts`) and
+sends each one as a `gesture` message. These are muscle and movement signals.
+They are not thought.
+
+| signal | what the wearer does | sensor |
+|---|---|---|
+| `clench2` | 2 short jaw clenches | ear electrodes TP9 and TP10 |
+| `blink2` | 2 fast blinks, one after the other | ear electrodes TP9 and TP10 |
+| `nod` | head down and back up | accelerometer |
+| `shake` | head left, right, left | accelerometer |
+
+The default is no operation. A signal counts only with its full pattern and
+with quiet before and after it: one clench, 3 clenches, a long clench, speech,
+one blink, a look to a side, a head that stays down, and steps give nothing.
+An electrode with bad contact switches its detector off. The bridge prints
+each signal that it finds, so `npm run muse` is also the way to practise.
+
+Silent SOS (scenario 04 of the specification), in `plugin/src/intent.ts`:
+
+1. 2 jaw clenches. The glasses ask: `SOS?  nod or clench = yes`.
+2. In 6 seconds: a nod, or 2 more jaw clenches, is yes. A shake of the head,
+   or no answer, is no, and nothing occurs.
+3. Yes: the phone gives one vibration and no sound, writes `sos` to the log,
+   and saves one camera picture a second to a folder `sos-<time>` in its
+   Documents folder (Files app: On My iPhone > Viron Sense). Nothing leaves
+   the phone. The glasses show `● SOS on`, and then a small `●` at the bottom
+   while the capture is on.
+4. The same signals stop the capture. The capture also stops with **Stop**,
+   and after 900 pictures (15 minutes).
+
+One signal alone never starts a capture. If the phone does not answer in 2.5
+seconds, the glasses say so.
+
+Touch, for when the headband has no good signal: a swipe on a temple asks,
+and a tap is yes. In the phone app: **Silent SOS**. On the plugin page:
+**Ask**, then **Switch**.
+
+Sign reading: 2 blinks start the 1-second sign reader, only while the phone
+says that the wearer stands still.
+
+Test without a headband: in the terminal of `npm run muse:fake`, the keys
+`c`, `b`, `n` and `s` make the 4 signals.
+
+Tune the signals to a wearer:
+
+```bash
+npm run muse:record      # 3 minutes with prompts; stop npm run muse first
+npm run muse:replay      # hits and false alarms of the detectors on that file
+```
+
+The recording goes to `plugin/muse/recordings/`. It is personal data and is
+not in Git.
+
+Tested on a real head, one wearer, one recording of 195 seconds
+(2026-12-09), after the limits were set from that same recording:
+
+| signal | found | false alarms |
+|---|---|---|
+| `clench2` | 5 of 5 | 0 in the parts with speech, movement and head turns |
+| `blink2` | 4 of 5 | 0 |
+| `nod`, `shake` | 0 of 5 | MuseLog sent no accelerometer data, so these cannot work |
+
+The limits and the test use the same recording, so the true rates are lower.
+A second recording, and a second wearer, are necessary. What the recording
+showed is at the top of `plugin/muse/gestures.ts`. The first limits, from
+typical values, found 1 of 20 signals.
+
+Known limits:
+
+- Until the accelerometer data comes, yes is 2 more jaw clenches, and no is
+  to wait 6 seconds.
+- Chewing is a jaw clench. 2 bites with quiet around them open the question.
+  The question starts nothing by itself.
+- 2 natural blinks less than 0.5 second apart start the sign reader.
+- The 2 blinks must be fast: less than 0.5 second apart.
+- The swipe on a real G2, and the capture on the phone (pictures,
+  vibration), are not tested. The capture is pictures only: no sound
+  recording, and no message to another person.

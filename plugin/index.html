@@ -25,9 +25,11 @@
         <div><dt>Feed</dt><dd id="link" data-ok="false">Not connected</dd></div>
         <div><dt>Sensor</dt><dd id="src">none</dd></div>
         <div><dt>Lag</dt><dd id="lag">no data</dd></div>
-        <div><dt>Mode</dt><dd><span id="mode">Quiet</span> <button id="toggle" type="button">Switch</button> <button id="read" type="button">Read sign</button></dd></div>
+        <div><dt>Muse</dt><dd id="muse">none</dd></div>
+        <div><dt>SOS</dt><dd><span id="sos-state">Off</span> <button id="sos" type="button">Ask</button></dd></div>
+        <div><dt>Mode</dt><dd><span id="mode">Quiet</span> <button id="toggle" type="button">Switch</button> <button id="read" type="button">Read sign</button> <button id="test" type="button">Test cue</button></dd></div>
       </dl>
-      <p class="hint">Tap a temple: quiet, live, frames, picture. Long press: read a sign. Double-tap: exit.</p>
+      <p class="hint">Tap a temple: quiet, live, frames, picture. Long press: read a sign. Double-tap: exit. Swipe: silent SOS question, then tap for yes.</p>
       <p class="hint url" id="feed"></p>
     </main>
     <script type="module" src="/src/main.ts"></script>

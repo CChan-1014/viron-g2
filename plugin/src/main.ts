@@ -3,14 +3,15 @@
 //   phone sensing app --> relay --> this plugin --> glasses
 //
 // Tap: next mode (quiet, live, frames, picture). Long press: read a sign.
-// Double-tap: exit.
+// Double-tap: exit. Swipe: silent SOS question, then tap for yes.
 
 import { OsEventTypeList, waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { feedUrl, openFeed } from './feed.ts'
 import { toFrames, CANVAS, type FrameBox } from './frames.ts'
 import { Hud, type Layout } from './hud.ts'
-import { Policy } from './policy.ts'
-import { toImageMsg, toSenseFrame, toShowMsg, type HudMsg, type HudState, type Mode } from './types.ts'
+import { Intent, type Signal } from './intent.ts'
+import { LIMITS, Policy } from './policy.ts'
+import { toImageMsg, toMuseMsg, toSenseFrame, toShowMsg, type HudMsg, type HudState, type Mode } from './types.ts'
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement
 
@@ -19,6 +20,7 @@ const MODE_NAMES: Record<Mode, string> = { quiet: 'Quiet', live: 'Live', track: 
 const LAYOUTS: Record<Mode, Layout> = { quiet: 'text', live: 'text', track: 'track', view: 'view' }
 
 const policy = new Policy()
+const intent = new Intent()
 let hud: Hud | null = null
 let lag: number | null = null
 let linkOpen = false
@@ -34,6 +36,8 @@ function mirror(s: HudState): void {
   $('mirror').dataset.mode = policy.mode
   $('mode').textContent = MODE_NAMES[policy.mode]
   $('lag').textContent = lag != null ? `${Math.round(lag)} ms` : 'no data'
+  $('muse').textContent = policy.museLong(performance.now())
+  $('sos-state').textContent = intent.status(performance.now())
 }
 
 // Frames mode: a frame around each thing that the phone follows.
@@ -54,6 +58,8 @@ function showFrames(frames: FrameBox[]): void {
 
 function tick(): void {
   const now = performance.now()
+  policy.overlay = intent.text(now)
+  policy.mark = intent.sos ? '●' : ''
   const s = policy.render(now)
   hud?.set(s)
   mirror(s)
@@ -107,6 +113,29 @@ const feed = openFeed(url, {
       ;($('m-img') as HTMLImageElement).src = `data:image/png;base64,${image.png}`
       return
     }
+    // The phone started the test cue: show it at the same time.
+    if (m?.type === 'test') {
+      showTest()
+      return
+    }
+    // A deliberate signal of the wearer, from the Muse bridge.
+    if (m?.type === 'gesture') {
+      if (['clench2', 'blink2', 'nod', 'shake'].includes(m.kind)) signal(m.kind)
+      return
+    }
+    // The phone reports the state of the silent capture.
+    if (m?.type === 'sos' && typeof m.on === 'boolean') {
+      intent.phone(m.on, typeof m.pictures === 'number' ? m.pictures : 0, performance.now())
+      tick()
+      return
+    }
+    // The state of the wearer, from the Muse bridge.
+    const muse = toMuseMsg(m)
+    if (muse) {
+      policy.muse(muse, performance.now())
+      tick()
+      return
+    }
     const f = toSenseFrame(m)
     if (!f) return
     // Phone app and plugin run on the same phone, so the clocks agree.
@@ -136,8 +165,36 @@ function readSign(): void {
   tick()
 }
 
-$('toggle').addEventListener('click', toggleMode)
+// A deliberate signal: from the headband, or from a touch on a temple when
+// the headband has no good signal.
+function signal(s: Signal): void {
+  const now = performance.now()
+  for (const a of intent.signal(s, now, policy.paused(now))) {
+    if (a.do === 'sos') feed.send({ type: 'sos', want: a.want, by: a.by })
+    else readSign()
+  }
+  tick()
+}
+
+// A tap is the answer "yes" while the glasses ask. If not, it is the next mode.
+function tap(): void {
+  if (intent.promptOpen(performance.now())) signal('tap')
+  else toggleMode()
+}
+
+// Test cue: left, right, done. A redraw at each change, not only on the timer.
+function showTest(): void {
+  policy.test(performance.now())
+  for (const ms of [0, LIMITS.testSideMs, 2 * LIMITS.testSideMs, LIMITS.testMs]) setTimeout(tick, ms + 10)
+}
+
+$('test').addEventListener('click', () => {
+  showTest()
+  feed.send({ type: 'test' }) // the phone plays the left ear and the right ear
+})
+$('toggle').addEventListener('click', tap)
 $('read').addEventListener('click', readSign)
+$('sos').addEventListener('click', () => signal('swipe'))
 setInterval(tick, 250) // finds a lost sensor when no frames arrive
 // In picture mode, ask the phone for pictures. The phone stops by itself
 // 3 seconds after the last request.
@@ -178,7 +235,9 @@ if (!bridge) {
     let type: OsEventTypeList | undefined
     if (text) type = text.eventType ?? OsEventTypeList.CLICK_EVENT
     else if (sys && !sys.imuData) type = sys.eventType ?? (sys.eventSource != null ? OsEventTypeList.CLICK_EVENT : undefined)
-    if (type === OsEventTypeList.CLICK_EVENT) toggleMode()
+    if (type === OsEventTypeList.CLICK_EVENT) tap()
+    // A swipe on a temple: the touch that opens the silent SOS question.
+    else if (type === OsEventTypeList.SCROLL_TOP_EVENT || type === OsEventTypeList.SCROLL_BOTTOM_EVENT) signal('swipe')
     else if (type === OsEventTypeList.LONG_PRESS_EVENT) readSign()
     // Mode 1 shows the system exit dialog. The root page must use it.
     else if (type === OsEventTypeList.DOUBLE_CLICK_EVENT) void bridge.shutDownPageContainer(1)

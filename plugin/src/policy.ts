@@ -11,7 +11,7 @@
 //   - A note that is not urgent shows at the bottom edge. The phone sends it
 //     only after the wearer has paused.
 
-import type { HudState, Mode, SenseFrame } from './types.ts'
+import type { HudState, Mode, MuseMsg, SenseFrame } from './types.ts'
 
 export const LIMITS = {
   stop: 1.0, // obstacle ahead nearer than this: act now
@@ -21,6 +21,10 @@ export const LIMITS = {
   step: 2.5,
   side: 1.5,
   lostMs: 1500, // no sensor frame for this long: tell the wearer
+  museLostMs: 3000, // no headband message for this long: the headband is gone
+  walked: 0.4, // metres in 2 seconds: less than this, the wearer stands still (same as the phone)
+  testSideMs: 800, // test cue: time for the left ear, and then for the right ear
+  testMs: 4000, // test cue: time in all
   onFrames: 2, // frames a hazard must last before the display shows it
   offFrames: 5, // frames a hazard must be gone before the display clears it
   slack: 0.3, // a shown hazard stays until it is this far past its limit
@@ -57,6 +61,12 @@ const NOTE_CHARS = 44 // one line at the bottom of the display
 
 export class Policy {
   mode: Mode = 'quiet'
+  // An answer to a deliberate signal of the wearer (`intent.ts`). It takes
+  // the bottom line in all modes, because the wearer asked for it.
+  overlay = ''
+  // A small mark that stays at the start of the bottom line: the silent
+  // capture is on. The wearer must always know that the camera records.
+  mark = ''
   private frame: SenseFrame | null = null
   private frameAt = 0
   private drop = new Latch()
@@ -67,6 +77,38 @@ export class Policy {
   private right = new Latch()
   private note = ''
   private noteUntil = 0
+  private testAt = -Infinity
+  private museMsg: MuseMsg | null = null
+  private museAt = 0
+
+  // The state of the wearer, from the Muse bridge.
+  muse(m: MuseMsg, now: number): void {
+    this.museMsg = m
+    this.museAt = now
+  }
+
+  // The last headband message, or null when the headband is not linked.
+  museNow(now: number): MuseMsg | null {
+    return this.museMsg && now - this.museAt <= LIMITS.museLostMs ? this.museMsg : null
+  }
+
+  // Short text for the glasses. Empty when the headband is not linked.
+  museShort(now: number): string {
+    const m = this.museNow(now)
+    if (!m) return ''
+    if (m.state === 'ok' && m.level != null) return `Muse ${Math.round(m.level * 100)}%`
+    return m.state === 'settling' ? 'Muse settling' : 'Muse no claim'
+  }
+
+  // Full text for the page on the phone.
+  museLong(now: number): string {
+    const m = this.museNow(now)
+    if (!m) return 'none'
+    const contact = m.contact ? `, contact ${m.contact.join(' ')}` : ''
+    if (m.state === 'ok' && m.level != null) return `Arousal estimate ${Math.round(m.level * 100)}% of the session range${contact}`
+    if (m.state === 'settling') return `Settling ${Math.round(m.ready * 100)}%${contact}`
+    return `No claim: ${m.reason ?? 'no reason given'}`
+  }
 
   // Shows a short text at the bottom edge for some seconds. One line: a
   // longer text is cut.
@@ -87,7 +129,43 @@ export class Policy {
     this.right.feed(f.right, LIMITS.side)
   }
 
+  // True if the phone says that the wearer stands still now.
+  paused(now: number): boolean {
+    const f = this.frame
+    return f != null && now - this.frameAt <= LIMITS.lostMs && f.moved != null && f.moved < LIMITS.walked
+  }
+
+  // The test cue of the sprint checklist starts now. The glasses show the
+  // left side, then the right side, in step with the tones in the ears.
+  test(now: number): void {
+    this.testAt = now
+  }
+
+  // Is the system live, and is the headband on the head: one line.
+  wearer(now: number): string {
+    const phone = this.frame && now - this.frameAt <= LIMITS.lostMs ? 'Phone live' : 'No phone'
+    const m = this.museNow(now)
+    const onHead = m?.contact != null && m.contact.filter((c) => c <= 2).length >= 2
+    return `${phone} | ${!m ? 'No Muse' : onHead ? 'Muse on head' : 'Muse off head'}`
+  }
+
+  private testCue(now: number): HudState | null {
+    const t = now - this.testAt
+    if (t < 0 || t >= LIMITS.testMs) return null
+    const foot = this.wearer(now)
+    if (t < LIMITS.testSideMs) return { left: '◀ TEST', mid: 'TEST CUE\nleft ear', right: '', foot, level: 1 }
+    if (t < 2 * LIMITS.testSideMs) return { left: '', mid: 'TEST CUE\nright ear', right: 'TEST ▶', foot, level: 1 }
+    return { left: '', mid: 'TEST CUE\ndone', right: '', foot, level: 0 }
+  }
+
   render(now: number): HudState {
+    const s = this.testCue(now) ?? this.draw(now)
+    if (this.overlay) return { ...s, foot: this.overlay }
+    if (this.mark) return { ...s, foot: s.foot ? `${this.mark} ${s.foot}` : `${this.mark} REC` }
+    return s
+  }
+
+  private draw(now: number): HudState {
     const f = this.frame
     const live = this.mode === 'live'
     const note = now < this.noteUntil ? this.note : ''
@@ -169,6 +247,10 @@ export class Policy {
         ? `Person ${p.side === 'L' ? 'left' : p.side === 'R' ? 'right' : 'ahead'} ${fmt(p.d)}`
         : `${f.src}  ${f.fps != null ? `${Math.round(f.fps)} Hz` : ''}`
     }
+    // Live mode is for tests: add the headband state if the line has room.
+    const muse = live ? this.museShort(now) : ''
+    if (muse && !foot.trim()) foot = muse
+    else if (muse && foot.length + muse.length + 3 <= NOTE_CHARS) foot = `${foot.trim()} | ${muse}`
     return { left, mid, right, foot, level }
   }
 }

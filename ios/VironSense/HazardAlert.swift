@@ -2,7 +2,7 @@ import Foundation
 
 /// One alert for the wearer: a vibration of the phone and a short sound.
 struct Pulse: Equatable {
-    enum Kind: String, CaseIterable { case vehicle, ahead, stop, drop, step, side, note }
+    enum Kind: String, CaseIterable { case vehicle, ahead, stop, drop, step, side, note, sos }
     struct Tone: Equatable {
         var hz: Double
         var seconds: Double
@@ -18,6 +18,25 @@ struct Pulse: Equatable {
     var text: String        // "AHEAD 1.8 m"
     var closing: Double?    // metres a second that the hazard comes nearer, for the log
     var ttc: Double?        // seconds to contact, for the log
+}
+
+extension Pulse {
+    /// The pulse that can reach the wearer with the outputs that work now.
+    /// A pulse with sound only (a hazard at one side) is lost if no sound can
+    /// play. It then gets one soft vibration, so that the hazard has an
+    /// output. `sound`: a sound can reach the wearer now.
+    func reaching(sound: Bool) -> Pulse {
+        guard taps == 0, !tones.isEmpty, !sound else { return self }
+        var p = self
+        p.taps = 1
+        return p
+    }
+
+    /// One part of the test cue: a clear tone in one ear and one vibration.
+    static func test(pan: Float) -> Pulse {
+        Pulse(kind: .note, distance: 0, level: 0, pan: pan, strength: 0.6, taps: 1,
+              tones: [.init(hz: 660, seconds: 0.12)], text: pan < 0 ? "TEST LEFT" : "TEST RIGHT")
+    }
 }
 
 /// Changes the sensor frames into pulses, like a parking sensor: the nearer
@@ -300,6 +319,12 @@ final class HazardAlert {
             var p = pulse(level: 0, n: 0, taps: 1,
                           tones: [.init(hz: 523, seconds: 0.07), .init(hz: 784, seconds: 0.09)], text: "NOTE")
             p.strength = 0.3
+            return (p, 0)
+        case .sos:
+            // Scenario 04: the capture started or stopped. One quiet
+            // vibration. No tone: this pulse can never make a sound.
+            var p = pulse(level: 0, n: 0, taps: 1, tones: [], text: "SOS")
+            p.strength = 0.4
             return (p, 0)
         }
     }

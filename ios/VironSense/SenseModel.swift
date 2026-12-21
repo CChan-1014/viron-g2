@@ -21,6 +21,8 @@ final class SenseModel: ObservableObject {
     @Published var signText = ""    // the last sign that was read, or the state of the reading
     @Published var soundRoute = ""  // where the alert sound goes, or why there is none
     @Published var logSummary = "No events"
+    @Published var sosOn = false    // the silent capture of scenario 04 is on
+    @Published var sosPictures = 0  // pictures saved in this capture
     @Published var hapticsOn: Bool {
         didSet {
             UserDefaults.standard.set(hapticsOn, forKey: "hapticsOn")
@@ -73,6 +75,7 @@ final class SenseModel: ObservableObject {
     private let alerts = HazardAlert()
     private var notes = NoteQueue()
     private var bodyOn = false          // a vibration or a sound can reach the wearer
+    private var soundReaches = false    // a sound can reach the wearer
     private var soundPlays = false
     private var episodeKind: Pulse.Kind?
     private var lastPulseAt = -Double.infinity
@@ -111,7 +114,14 @@ final class SenseModel: ObservableObject {
             DispatchQueue.main.async { self?.finderName = name }
         }
         sensor.onFrame = { [weak self] frame in self?.publish(frame) }
-        sensor.onSign = { [weak self] text in self?.signRead(text) }
+        sensor.onSign = { [weak self] sign in self?.signRead(sign) }
+        sensor.onCapture = { [weak self] count in
+            DispatchQueue.main.async {
+                guard let self, self.sosOn else { return }
+                self.sosPictures = count
+                self.sendSOS()   // also tells a plugin that connected late
+            }
+        }
         sensor.onStatus = { [weak self] text in
             DispatchQueue.main.async { self?.status = text }
         }
@@ -157,6 +167,7 @@ final class SenseModel: ObservableObject {
     }
 
     func stop() {
+        if sosOn { setSOS(false, by: "stop") }
         sensor.stop()
         feed.disconnect()
         running = false
@@ -183,7 +194,8 @@ final class SenseModel: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         // The alerts do not need the feed: they work with no glasses and no computer.
         alertLock.lock()
-        let pulse = alerts.feed(frame, time: now)
+        // A pulse with sound only gets a vibration if no sound can play now.
+        let pulse = alerts.feed(frame, time: now)?.reaching(sound: soundReaches)
         let alert = alerts.text
         let filtered = alerts.filtered
         // No position: assume that the wearer walks, so no note interrupts.
@@ -232,7 +244,8 @@ final class SenseModel: ObservableObject {
 
     private func updateBody() {
         alertLock.lock()
-        bodyOn = hapticsOn || (soundOn && soundPlays)
+        soundReaches = soundOn && soundPlays
+        bodyOn = hapticsOn || soundReaches
         alertLock.unlock()
     }
 
@@ -277,13 +290,68 @@ final class SenseModel: ObservableObject {
     }
 
     // Called on the sensor queue.
-    private func signRead(_ text: String) {
+    private func signRead(_ sign: SignReader.Sign?) {
         let seconds = readStarted.map { Date().timeIntervalSince($0) } ?? 0
-        log.add("read", lagMs: seconds * 1000, text: text)
+        log.add("read", kind: sign?.side ?? "", lagMs: seconds * 1000, text: sign?.text ?? "")
         refreshLog()
-        show(text.isEmpty ? "No text found" : text, seconds: 8)
-        if !text.isEmpty { output.speak(text) }
-        DispatchQueue.main.async { self.signText = text.isEmpty ? "No text found." : "Sign: \(text)" }
+        guard let sign else {
+            show("No text found", seconds: 8)
+            DispatchQueue.main.async { self.signText = "No text found." }
+            return
+        }
+        // The cue says where the sign is: an arrow on the glasses, a soft
+        // tick in the ear of that side, and the words "on your right".
+        show(sign.shown, seconds: 8)
+        if sign.side != "ahead" {
+            output.play(HazardAlert.make(.side, distance: 0, pan: sign.side == "left" ? -1 : 1).pulse)
+        }
+        output.speak("\(sign.text), \(sign.place)")
+        DispatchQueue.main.async { self.signText = "Sign: \(sign.text) (\(sign.place))" }
+    }
+
+    // MARK: - Silent capture (scenario 04)
+
+    /// Starts or stops the silent capture. It makes no sound: one vibration
+    /// confirms it. While it is on, one camera picture a second goes to a
+    /// folder in the Documents folder of the app. Nothing leaves the phone.
+    /// `by`: what asked for it, for the log ("clench2+nod", "phone").
+    /// Call on the main thread.
+    func setSOS(_ on: Bool, by: String) {
+        guard running else { return }
+        guard on != sosOn else {
+            sendSOS()   // the glasses asked again: tell them the state
+            return
+        }
+        sosOn = on
+        if on {
+            sosPictures = 0
+            let name = "sos-" + Self.folderStamp.string(from: Date())
+            let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+                .appendingPathComponent(name)
+            if let folder {
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+            sensor.setCapture(folder)
+            log.add("sos", kind: "start", text: "\(by), pictures in \(name)")
+        } else {
+            sensor.setCapture(nil)
+            log.add("sos", kind: "stop", text: "\(by), \(sosPictures) pictures")
+        }
+        output.play(HazardAlert.make(.sos, distance: 0).pulse)
+        refreshLog()
+        sendSOS()
+    }
+
+    private static let folderStamp: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        return f
+    }()
+
+    /// Tells the glasses plugin the state of the capture.
+    private func sendSOS() {
+        feed.send("{\"type\":\"sos\",\"on\":\(sosOn),\"pictures\":\(sosPictures)}", kind: "sos")
     }
 
     // MARK: - Marks for the test
@@ -297,6 +365,24 @@ final class SenseModel: ObservableObject {
     func clearLog() {
         log.clear()
         refreshLog()
+    }
+
+    /// The test cue of the sprint checklist: left ear, then right ear, each
+    /// with one vibration, and the same on the glasses. `tell` false: the
+    /// glasses plugin started it, so it shows it already.
+    func testCue(tell: Bool = true) {
+        if tell { feed.send("{\"type\":\"test\"}", kind: "test") }
+        output.play(Pulse.test(pan: -1))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            self?.output.play(Pulse.test(pan: 1))
+        }
+        log.add("test", text: "vibration \(hapticsOn ? "on" : "off"), \(soundRoute)")
+        if !running || alertText.isEmpty {
+            alertText = "Test cue: left, then right"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                if self?.alertText == "Test cue: left, then right" { self?.alertText = "" }
+            }
+        }
     }
 
     /// Plays one sample alert, a different one for each call.
@@ -323,7 +409,8 @@ final class SenseModel: ObservableObject {
     // MARK: - Messages from the feed
 
     // The plugin reports what it shows on the glasses, asks for pictures while
-    // it is in picture mode, and passes the long press that reads a sign.
+    // it is in picture mode, passes the long press that reads a sign, and
+    // passes the request for the silent capture.
     // Other clients send notes.
     private func received(_ text: String) {
         guard let data = text.data(using: .utf8),
@@ -334,6 +421,13 @@ final class SenseModel: ObservableObject {
             sensor.requestImages()
         case "read":
             DispatchQueue.main.async { self.readSign() }
+        case "test":
+            DispatchQueue.main.async { self.testCue(tell: false) }
+        case "sos":
+            // The wearer asked on the glasses, with the headband or a touch.
+            guard let want = message["want"] as? Bool else { return }
+            let by = message["by"] as? String ?? "glasses"
+            DispatchQueue.main.async { self.setSOS(want, by: by) }
         case "note":
             guard let note = message["text"] as? String else { return }
             alertLock.lock()
